@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app import paths
 from app.core.imageio import SaveOptions
+from app.i18n import DEFAULT_LANGUAGE, LANGUAGES
 from app.core.model import (Fill, Template, clamp_fill, fill_from_dict, fill_to_dict,
                             template_from_dict, template_to_dict)
 from app.logging_setup import get_logger
@@ -32,6 +33,7 @@ class Settings:
     window: list[int] = field(default_factory=lambda: [1560, 900])
     splitter: list[int] = field(default_factory=lambda: [260, 940, 360])
     last_open_dir: str = ""
+    language: str = DEFAULT_LANGUAGE  # 화면 언어 (ko / en)
 
     def clamp(self) -> "Settings":
         suffix = self.suffix.strip()
@@ -46,6 +48,7 @@ class Settings:
             out_format=self.out_format if self.out_format in ("keep", "png", "jpg") else "keep",
             template_coord_mode=self.template_coord_mode if self.template_coord_mode in ("px", "ratio") else "ratio",
             default_fill=replace(clamp_fill(self.default_fill), target=None),
+            language=self.language if self.language in LANGUAGES else DEFAULT_LANGUAGE,
         )
 
     def resolved_output_dir(self) -> Path:

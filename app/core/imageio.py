@@ -10,6 +10,8 @@ from PIL import Image, ImageOps
 from app.core.render import render
 from app.logging_setup import get_logger
 
+from app.i18n import t  # noqa: E402
+
 logger = get_logger(__name__)
 
 Image.MAX_IMAGE_PIXELS = 300_000_000
@@ -49,7 +51,7 @@ def load_image(path: Path) -> Loaded:
         return Loaded(img, icc, animated)
     except Exception as e:  # 파일 경계: 어떤 실패든 한국어 오류로 변환
         logger.warning("이미지 로드 실패: %s", path, exc_info=True)
-        raise ImageLoadError(f"이미지를 열 수 없습니다: {Path(path).name} ({e})") from e
+        raise ImageLoadError(t("open_fail", name=Path(path).name, e=e)) from e
 
 
 def read_size(path: Path) -> tuple[int, int]:
@@ -60,7 +62,7 @@ def read_size(path: Path) -> tuple[int, int]:
                 w, h = h, w
         return w, h
     except Exception as e:  # 파일 경계
-        raise ImageLoadError(f"이미지 크기를 읽을 수 없습니다: {Path(path).name} ({e})") from e
+        raise ImageLoadError(t("size_fail", name=Path(path).name, e=e)) from e
 
 
 @dataclass(frozen=True)

@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 
 from app.core.imageio import SaveOptions, export_one, load_image
+from app.i18n import t
 from app.logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -36,10 +37,10 @@ class SaveWorker(QThread):
                     stopped = True
                     break
                 name = job["fallback_stem"]
-                self.status_signal.emit(f"저장 중 {i + 1}/{len(self._jobs)}  {name}")
+                self.status_signal.emit(t("saving", i=i + 1, n=len(self._jobs), name=name))
                 if not job["regions"]:
                     skipped += 1
-                    self.log_signal.emit("INFO", f"건너뜀(영역 없음): {name}")
+                    self.log_signal.emit("INFO", t("skipped_log", name=name))
                 else:
                     try:
                         img, icc = job["pil"], None

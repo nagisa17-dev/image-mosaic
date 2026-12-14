@@ -18,6 +18,7 @@ from app.core.render import pick_color, render_preview
 from app.gui.doc_model import DocumentModel
 from app.gui.qt_convert import pil_to_qimage
 from app.core.model import rgb_to_hex
+from app.i18n import t
 from app.logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -195,7 +196,7 @@ class Canvas(QGraphicsView):
             img, s = render_preview(self._orig, self._model.regions(self._eid), PREVIEW_MAX_SIDE)
         except (ValueError, MemoryError):
             logger.exception("미리보기 렌더 실패")
-            self.message.emit("미리보기를 만들지 못했습니다")
+            self.message.emit(t("preview_fail"))
             return
         self._scale = s
         self._result_pix = QPixmap.fromImage(pil_to_qimage(img))
@@ -457,7 +458,7 @@ class Canvas(QGraphicsView):
 
     def _poly_close(self) -> None:
         if len(self._poly) < 3:
-            self.message.emit("꼭짓점이 3개 이상 필요합니다.")
+            self.message.emit(t("polygon_min"))
             return
         r = Region(new_region_id(), PolygonShape(tuple(self._poly)), self._model.default_fill)
         self._poly = []
@@ -474,13 +475,13 @@ class Canvas(QGraphicsView):
         else:
             self._model.set_default_fill(
                 replace(self._model.default_fill, kind=FillKind.COLOR, color=rgb))
-            self.message.emit(f"채우기 색 {rgb_to_hex(rgb)} 을(를) 기본값으로 지정했습니다.")
+            self.message.emit(t("fill_default_set", c=rgb_to_hex(rgb)))
         self.set_tool(Tool.SELECT)
 
     def _pick_target(self, p: QPointF) -> None:
         sel = self._model.selected_region()
         if sel is None:
-            self.message.emit("영역을 먼저 선택하세요.")
+            self.message.emit(t("select_region_first"))
             return
         rgb = pick_color(self._orig, p.x(), p.y())
         tol, exp = self.target_params()
@@ -551,7 +552,7 @@ class Canvas(QGraphicsView):
             painter.resetTransform()
             painter.setPen(QColor(theme.C_TERT))
             painter.drawText(self.viewport().rect(), Qt.AlignmentFlag.AlignCenter,
-                             "이미지를 끌어다 놓거나 Ctrl+V")
+                             t("drop_hint"))
             painter.restore()
             return
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)

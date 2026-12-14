@@ -17,34 +17,38 @@ from app.core.model import (
 )
 from app.core.store import load_templates, save_templates
 from app.gui.doc_model import DocumentModel
+from app.i18n import TextBinder, t
+from app.i18n import t as tr  # 지역변수 t(Template) 와 겹치는 메서드용
 from app.logging_setup import get_logger
 from app.widgets import NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSpinBox
 
 logger = get_logger(__name__)
 
-_KIND_LABEL = {FillKind.WHITE: "흰색", FillKind.BLACK: "검정", FillKind.COLOR: "색상",
-               FillKind.MOSAIC: "모자이크", FillKind.BLUR: "블러"}
+_KIND_KEY = {FillKind.WHITE: "fill_white", FillKind.BLACK: "fill_black", FillKind.COLOR: "fill_color",
+             FillKind.MOSAIC: "fill_mosaic", FillKind.BLUR: "fill_blur"}
+_KINDS = (FillKind.WHITE, FillKind.BLACK, FillKind.COLOR, FillKind.MOSAIC, FillKind.BLUR)
 
 
-def _muted(text: str) -> QLabel:
-    lb = QLabel(text)
+def _muted() -> QLabel:
+    lb = QLabel()
     lb.setWordWrap(True)
     lb.setStyleSheet(f"color:{theme.C_MUTED}; font-size:12px;")
     return lb
 
 
 def _region_text(n: int, r: Region) -> str:
-    shape = "다각형" if isinstance(r.shape, PolygonShape) else "타원" if isinstance(r.shape, EllipseShape) else "사각형"
+    shape = t("shape_polygon" if isinstance(r.shape, PolygonShape)
+              else "shape_ellipse" if isinstance(r.shape, EllipseShape) else "shape_rect")
     f = r.fill
     if f.kind == FillKind.MOSAIC:
-        fill = f"모자이크 {f.block}"
+        fill = f"{t('fill_mosaic')} {f.block}"
     elif f.kind == FillKind.BLUR:
-        fill = f"블러 {f.blur_radius:g}"
+        fill = f"{t('fill_blur')} {f.blur_radius:g}"
     elif f.kind == FillKind.COLOR:
-        fill = f"색상 {rgb_to_hex(f.color)}"
+        fill = f"{t('fill_color')} {rgb_to_hex(f.color)}"
     else:
-        fill = _KIND_LABEL[f.kind]
-    tail = " (색상만)" if f.target else ""
+        fill = t(_KIND_KEY[f.kind])
+    tail = t("color_only_tail") if f.target else ""
     return f"#{n} {shape} - {fill}{tail}"
 
 
@@ -52,16 +56,20 @@ class RegionPanel(QGroupBox):
     message = Signal(str)
 
     def __init__(self, model: DocumentModel, parent=None) -> None:
-        super().__init__("영역", parent)
+        super().__init__(parent)
+        self._tx = TextBinder()
+        self._tx.bind(self.setTitle, "regions")
         self._model = model
         self._loading = False
         self._shown: list[tuple[str, str]] = []
 
         self.list = QListWidget()
         self.list.setMinimumHeight(130)
-        self.btn_up = QPushButton("위로")
-        self.btn_down = QPushButton("아래로")
-        self.btn_del = QPushButton("삭제")
+        self.btn_up = QPushButton()
+        self.btn_down = QPushButton()
+        self.btn_del = QPushButton()
+        for b, key in ((self.btn_up, "up"), (self.btn_down, "down"), (self.btn_del, "delete")):
+            self._tx.bind(b.setText, key)
         self.btn_del.setObjectName("danger")
         for b in (self.btn_up, self.btn_down):
             b.setObjectName("secondary")
@@ -71,8 +79,9 @@ class RegionPanel(QGroupBox):
         row.addWidget(self.btn_del)
 
         self.cmb_kind = NoWheelComboBox()
-        for k in (FillKind.WHITE, FillKind.BLACK, FillKind.COLOR, FillKind.MOSAIC, FillKind.BLUR):
-            self.cmb_kind.addItem(_KIND_LABEL[k], k.value)
+        for i, k in enumerate(_KINDS):
+            self.cmb_kind.addItem("", k.value)
+            self._tx.bind(lambda s, i=i: self.cmb_kind.setItemText(i, s), _KIND_KEY[k])
         self.edt_color = QLineEdit()
         self.edt_color.setMaxLength(7)
         self.btn_swatch = QPushButton()
@@ -83,8 +92,10 @@ class RegionPanel(QGroupBox):
         self.spn_blur = NoWheelDoubleSpinBox()
         self.spn_blur.setRange(2.0, 100.0)
         self.spn_blur.setDecimals(1)
-        self.note_blur = _muted("완전히 가리려면 단색 채우기를 쓰세요")
-        self.chk_target = QCheckBox("색상만 변경")
+        self.note_blur = _muted()
+        self._tx.bind(self.note_blur.setText, "blur_note")
+        self.chk_target = QCheckBox()
+        self._tx.bind(self.chk_target.setText, "color_only")
         self.edt_target = QLineEdit("#000000")
         self.edt_target.setMaxLength(7)
         self.spn_tol = NoWheelSpinBox()
@@ -97,24 +108,25 @@ class RegionPanel(QGroupBox):
 
         g = QGridLayout()
         g.setHorizontalSpacing(8)
-        g.addWidget(QLabel("채우기"), 0, 0)
+        g.addWidget(self._label("fill"), 0, 0)
         g.addWidget(self.cmb_kind, 0, 1, 1, 2)
-        g.addWidget(QLabel("색상"), 1, 0)
+        g.addWidget(self._label("color"), 1, 0)
         g.addWidget(self.edt_color, 1, 1)
         g.addWidget(self.btn_swatch, 1, 2)
-        g.addWidget(QLabel("모자이크 블록"), 2, 0)
+        g.addWidget(self._label("mosaic_block"), 2, 0)
         g.addWidget(self.spn_block, 2, 1, 1, 2)
-        g.addWidget(QLabel("블러 강도"), 3, 0)
+        g.addWidget(self._label("blur_strength"), 3, 0)
         g.addWidget(self.spn_blur, 3, 1, 1, 2)
         g.addWidget(self.note_blur, 4, 0, 1, 3)
         g.addWidget(self.chk_target, 5, 0, 1, 3)
-        g.addWidget(QLabel("대상색"), 6, 0)
+        g.addWidget(self._label("target_color"), 6, 0)
         g.addWidget(self.edt_target, 6, 1, 1, 2)
-        g.addWidget(QLabel("허용오차"), 7, 0)
+        g.addWidget(self._label("tolerance"), 7, 0)
         g.addWidget(self.spn_tol, 7, 1, 1, 2)
-        g.addWidget(QLabel("가장자리 확장"), 8, 0)
+        g.addWidget(self._label("expand_edge"), 8, 0)
         g.addWidget(self.spn_exp, 8, 1, 1, 2)
-        self.hint = _muted("선택한 영역이 없으면 새로 만들 영역의 기본값을 편집합니다.")
+        self.hint = _muted()
+        self._tx.bind(self.hint.setText, "default_hint")
 
         lay = QVBoxLayout(self)
         lay.addWidget(self.list)
@@ -140,6 +152,20 @@ class RegionPanel(QGroupBox):
         model.current_changed.connect(lambda _i: self.refresh())
         model.selection_changed.connect(lambda _i: self.refresh())
         model.default_fill_changed.connect(self.refresh)
+        self.refresh()
+
+    def _label(self, key: str) -> QLabel:
+        lb = QLabel()
+        self._tx.bind(lb.setText, key)
+        return lb
+
+    def retranslate(self) -> None:
+        self._loading = True
+        try:
+            self._tx.apply()
+        finally:
+            self._loading = False
+        self._shown = []
         self.refresh()
 
     # ------------------------------------------------------------ 외부 노출
@@ -228,7 +254,7 @@ class RegionPanel(QGroupBox):
         try:
             return hex_to_rgb(edit.text())
         except ValueError:
-            self.message.emit("색상 형식이 올바르지 않습니다. 예: #FF8000")
+            self.message.emit(t("bad_color"))
             edit.setText(rgb_to_hex(fallback))
             return None
 
@@ -240,7 +266,7 @@ class RegionPanel(QGroupBox):
             self._apply(color=rgb)
 
     def _pick_swatch(self) -> None:
-        c = QColorDialog.getColor(QColor(*self._base_fill().color), self, "색상 선택")
+        c = QColorDialog.getColor(QColor(*self._base_fill().color), self, t("pick_color_title"))
         if c.isValid():
             self._apply(color=(c.red(), c.green(), c.blue()))
 
@@ -300,29 +326,37 @@ class TemplatePanel(QGroupBox):
     message = Signal(str)
 
     def __init__(self, model: DocumentModel, templates_path: Path, parent=None) -> None:
-        super().__init__("템플릿", parent)
+        super().__init__(parent)
+        self._tx = TextBinder()
+        self._tx.bind(self.setTitle, "templates")
         self._model = model
         self._path = Path(templates_path)
         self._loading = False
         self.templates: list[Template] = load_templates(self._path)
 
         self.cmb = NoWheelComboBox()
-        self.rb_px = QRadioButton("픽셀")
-        self.rb_ratio = QRadioButton("비율 %")
+        self.rb_px = QRadioButton()
+        self.rb_ratio = QRadioButton()
         self.rb_ratio.setChecked(True)
-        self.btn_save = QPushButton("현재 영역을 템플릿으로 저장")
-        self.btn_rename = QPushButton("이름변경")
-        self.btn_delete = QPushButton("삭제")
+        self.btn_save = QPushButton()
+        self.btn_rename = QPushButton()
+        self.btn_delete = QPushButton()
         self.btn_delete.setObjectName("danger")
         self.btn_rename.setObjectName("secondary")
-        self.btn_cur = QPushButton("현재 장")
-        self.btn_checked = QPushButton("체크한 장")
-        self.btn_all = QPushButton("전체")
+        self.btn_cur = QPushButton()
+        self.btn_checked = QPushButton()
+        self.btn_all = QPushButton()
+        for w, key in ((self.rb_px, "pixel"), (self.rb_ratio, "ratio"), (self.btn_save, "save_template"),
+                       (self.btn_rename, "rename"), (self.btn_delete, "delete"), (self.btn_cur, "cur_image"),
+                       (self.btn_checked, "checked_images"), (self.btn_all, "all_images")):
+            self._tx.bind(w.setText, key)
         for b in (self.btn_cur, self.btn_checked, self.btn_all):
             b.setObjectName("secondary")
 
         modes = QHBoxLayout()
-        modes.addWidget(QLabel("좌표 방식"))
+        lb_modes = QLabel()
+        self._tx.bind(lb_modes.setText, "coord_mode")
+        modes.addWidget(lb_modes)
         modes.addWidget(self.rb_px)
         modes.addWidget(self.rb_ratio)
         modes.addStretch(1)
@@ -330,7 +364,9 @@ class TemplatePanel(QGroupBox):
         mgmt.addWidget(self.btn_rename)
         mgmt.addWidget(self.btn_delete)
         app_row = QHBoxLayout()
-        app_row.addWidget(QLabel("적용"))
+        lb_apply = QLabel()
+        self._tx.bind(lb_apply.setText, "apply_to")
+        app_row.addWidget(lb_apply)
         app_row.addWidget(self.btn_cur)
         app_row.addWidget(self.btn_checked)
         app_row.addWidget(self.btn_all)
@@ -349,6 +385,9 @@ class TemplatePanel(QGroupBox):
         self.btn_checked.clicked.connect(lambda: self.apply_template("checked"))
         self.btn_all.clicked.connect(lambda: self.apply_template("all"))
         self._reload_combo()
+
+    def retranslate(self) -> None:
+        self._tx.apply()
 
     def coord_mode(self) -> str:
         return "px" if self.rb_px.isChecked() else "ratio"
@@ -376,21 +415,21 @@ class TemplatePanel(QGroupBox):
             return True
         except OSError as e:
             logger.warning("템플릿 저장 실패", exc_info=True)
-            QMessageBox.warning(self, "템플릿 저장 실패", f"템플릿 파일을 저장하지 못했습니다. 경로와 권한을 확인하세요.\n{e}")
+            QMessageBox.warning(self, t("tpl_save_fail_title"), t("tpl_save_fail", e=e))
             return False
 
     def save_template(self) -> None:
         cur = self._model.current
         if cur is None or not cur.history.current:
-            self.message.emit("저장할 영역이 없습니다.")
+            self.message.emit(tr("no_regions"))
             return
-        name, ok = QInputDialog.getText(self, "템플릿 저장", "템플릿 이름")
+        name, ok = QInputDialog.getText(self, tr("tpl_save_title"), tr("tpl_name"))
         name = name.strip()
         if not ok or not name:
             return
         existing = next((t for t in self.templates if t.name == name), None)
         if existing is not None:
-            ans = QMessageBox.question(self, "덮어쓰기", f"'{name}' 템플릿이 이미 있습니다. 덮어쓸까요?")
+            ans = QMessageBox.question(self, tr("overwrite"), tr("tpl_exists", name=name))
             if ans != QMessageBox.StandardButton.Yes:
                 return
         t = Template(name, self.coord_mode(), cur.size, cur.history.current)  # type: ignore[arg-type]
@@ -400,18 +439,18 @@ class TemplatePanel(QGroupBox):
             self.templates.append(t)
         if self._persist():
             self._reload_combo(name)
-            self.message.emit(f"템플릿 '{name}' 을(를) 저장했습니다.")
+            self.message.emit(tr("tpl_saved", name=name))
 
     def rename_template(self) -> None:
         t = self.selected_template()
         if t is None:
             return
-        name, ok = QInputDialog.getText(self, "이름변경", "새 이름", text=t.name)
+        name, ok = QInputDialog.getText(self, tr("rename"), tr("new_name"), text=t.name)
         name = name.strip()
         if not ok or not name or name == t.name:
             return
         if any(o.name == name for o in self.templates):
-            self.message.emit("같은 이름의 템플릿이 이미 있습니다.")
+            self.message.emit(tr("tpl_dup"))
             return
         self.templates[self.templates.index(t)] = replace(t, name=name)
         if self._persist():
@@ -421,7 +460,7 @@ class TemplatePanel(QGroupBox):
         t = self.selected_template()
         if t is None:
             return
-        ans = QMessageBox.question(self, "삭제", f"'{t.name}' 템플릿을 삭제할까요?")
+        ans = QMessageBox.question(self, tr("delete"), tr("tpl_delete_q", name=t.name))
         if ans != QMessageBox.StandardButton.Yes:
             return
         self.templates.remove(t)
@@ -431,7 +470,7 @@ class TemplatePanel(QGroupBox):
     def apply_template(self, scope: str) -> None:
         t = self.selected_template()
         if t is None:
-            self.message.emit("적용할 템플릿을 선택하세요.")
+            self.message.emit(tr("tpl_select"))
             return
         if scope == "current":
             targets = [self._model.current] if self._model.current else []
@@ -440,8 +479,8 @@ class TemplatePanel(QGroupBox):
         else:
             targets = list(self._model.entries)
         if not targets:
-            self.message.emit("적용할 이미지가 없습니다.")
+            self.message.emit(tr("tpl_no_images"))
             return
         for e in targets:
             self._model.commit(e.id, apply_template(t, *e.size))
-        self.message.emit(f"템플릿 '{t.name}' 을(를) {len(targets)}장에 적용했습니다.")
+        self.message.emit(tr("tpl_applied", name=t.name, n=len(targets)))

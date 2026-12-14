@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 from app.core.imageio import normalize_mode
 from app.gui.doc_model import DocumentModel, ImageEntry
 from app.gui.qt_convert import pil_to_qimage
+from app.i18n import TextBinder, t
 from app.logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -42,8 +43,10 @@ class ImageListPanel(QWidget):
         self._queue: list[str] = []
         self._thumb_scheduled = False
 
+        self._tx = TextBinder()
         self._stack = QStackedWidget()
-        empty = QLabel("이미지를 끌어다 놓거나 Ctrl+V")
+        empty = QLabel()
+        self._tx.bind(empty.setText, "drop_hint")
         empty.setObjectName("emptyState")
         empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty.setWordWrap(True)
@@ -53,10 +56,13 @@ class ImageListPanel(QWidget):
         self.list.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
         self._stack.addWidget(self.list)
 
-        self.btn_add = QPushButton("추가")
-        self.btn_remove = QPushButton("제거")
-        self.btn_all = QPushButton("전체 체크")
-        self.btn_none = QPushButton("체크 해제")
+        self.btn_add = QPushButton()
+        self.btn_remove = QPushButton()
+        self.btn_all = QPushButton()
+        self.btn_none = QPushButton()
+        for b, key in ((self.btn_add, "add"), (self.btn_remove, "remove"),
+                       (self.btn_all, "check_all"), (self.btn_none, "uncheck_all")):
+            self._tx.bind(b.setText, key)
         for b in (self.btn_add, self.btn_remove, self.btn_all, self.btn_none):
             b.setObjectName("secondary")
         grid = QGridLayout()
@@ -82,7 +88,11 @@ class ImageListPanel(QWidget):
         self._sync()
 
     def _label(self, e: ImageEntry) -> str:
-        return e.name + (" (첫 프레임만)" if e.animated else "")
+        return e.name + (t("first_frame_only") if e.animated else "")
+
+    def retranslate(self) -> None:
+        self._tx.apply()
+        self._sync()
 
     def _sync(self) -> None:
         self._updating = True

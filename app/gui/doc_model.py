@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Signal
 from app.core.history import History
 from app.core.imageio import SUPPORTED_EXTS, ImageLoadError, Loaded, load_image, read_size
 from app.core.model import Fill, Region, clamp_fill
+from app.i18n import t
 from app.logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -90,7 +91,7 @@ class DocumentModel(QObject):
     def loaded_for(self, entry_id: str) -> Loaded:
         e = self.entry(entry_id)
         if e is None:
-            raise ImageLoadError("이미지를 찾을 수 없습니다")
+            raise ImageLoadError(t("image_not_found"))
         if e.pil is not None:
             return Loaded(e.pil, None, False)
         if self._cache and self._cache[0] == entry_id:

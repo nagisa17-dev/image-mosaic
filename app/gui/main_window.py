@@ -22,6 +22,7 @@ from app.gui.image_list import ImageListPanel
 from app.gui.panels import RegionPanel, TemplatePanel
 from app.gui.qt_convert import pil_to_qimage, qimage_to_pil
 from app.gui.workers import SaveWorker
+from app.i18n import LANGUAGE_NAMES, LANGUAGES, TextBinder, set_language, t
 from app.logging_setup import get_logger
 from app.widgets import NoWheelComboBox
 
@@ -58,12 +59,14 @@ class MainWindow(QMainWindow):
         self.settings_path = Path(settings_path)
         self.templates_path = Path(templates_path)
         self.settings: Settings = load_settings(self.settings_path)
+        set_language(self.settings.language)
+        self._tx = TextBinder()
         self._worker: SaveWorker | None = None
         self._busy = False
         self._save_fails: list[str] = []
         self.save_worker: SaveWorker | None = None
 
-        self.setWindowTitle(f"이미지 모자이크 v{__version__}")
+        self._tx.bind(self.setWindowTitle, "app_title", v=__version__)
         self.setMinimumSize(1380, 820)
         w, h = self.settings.window
         self.resize(max(w, 1380), max(h, 820))
@@ -110,53 +113,72 @@ class MainWindow(QMainWindow):
         frame.setObjectName("header")
         lay = QHBoxLayout(frame)
         lay.setContentsMargins(12, 8, 12, 8)
-        title = QLabel(f"이미지 모자이크 v{__version__}")
+        title = QLabel()
+        self._tx.bind(title.setText, "app_title", v=__version__)
         title.setStyleSheet("font-size:17px; font-weight:700;")
-        sub = QLabel("영역을 흰색/검정/색상/모자이크/블러로 가립니다")
+        sub = QLabel()
+        self._tx.bind(sub.setText, "app_subtitle")
         sub.setStyleSheet(f"color:{theme.C_MUTED}; font-size:12px;")
         lay.addWidget(title)
         lay.addWidget(sub)
         lay.addStretch(1)
 
-        self.chk_input_folder = QCheckBox("입력 이미지 폴더에 저장")
+        self.chk_input_folder = QCheckBox()
+        self._tx.bind(self.chk_input_folder.setText, "save_input_folder")
         self.lbl_dir = QLabel()
         self.lbl_dir.setMinimumWidth(240)
-        self.btn_pick_dir = QPushButton("폴더 선택")
-        self.btn_open_dir = QPushButton("폴더 열기")
+        self.btn_pick_dir = QPushButton()
+        self.btn_open_dir = QPushButton()
+        self._tx.bind(self.btn_pick_dir.setText, "pick_dir")
+        self._tx.bind(self.btn_open_dir.setText, "open_dir")
         for b in (self.btn_pick_dir, self.btn_open_dir):
             b.setObjectName("secondary")
         self.edt_suffix = QLineEdit()
         self.edt_suffix.setFixedWidth(110)
         self.cmb_format = NoWheelComboBox()
-        for text, data in (("원본 유지", "keep"), ("PNG", "png"), ("JPG", "jpg")):
+        for text, data in (("", "keep"), ("PNG", "png"), ("JPG", "jpg")):
             self.cmb_format.addItem(text, data)
+        self._tx.bind(lambda s: self.cmb_format.setItemText(0, s), "keep_format")
         lay.addWidget(self.chk_input_folder)
         lay.addWidget(self.lbl_dir)
         lay.addWidget(self.btn_pick_dir)
         lay.addWidget(self.btn_open_dir)
         lay.addSpacing(10)
-        lay.addWidget(QLabel("접미사"))
+        lay.addWidget(self._label("suffix"))
         lay.addWidget(self.edt_suffix)
-        lay.addWidget(QLabel("포맷"))
+        lay.addWidget(self._label("format"))
         lay.addWidget(self.cmb_format)
+        lay.addSpacing(10)
+        self.cmb_lang = NoWheelComboBox()
+        for code in LANGUAGES:
+            self.cmb_lang.addItem(LANGUAGE_NAMES[code], code)
+        self.cmb_lang.setCurrentIndex(max(0, self.cmb_lang.findData(self.settings.language)))
+        lay.addWidget(self.cmb_lang)
 
         self.chk_input_folder.toggled.connect(self._on_options_changed)
         self.edt_suffix.editingFinished.connect(self._on_options_changed)
         self.cmb_format.currentIndexChanged.connect(self._on_options_changed)
         self.btn_pick_dir.clicked.connect(self._pick_dir)
         self.btn_open_dir.clicked.connect(self._open_dir)
+        self.cmb_lang.currentIndexChanged.connect(self._on_language_changed)
         return frame
+
+    def _label(self, key: str) -> QLabel:
+        lb = QLabel()
+        self._tx.bind(lb.setText, key)
+        return lb
 
     def _build_toolbar(self) -> QHBoxLayout:
         lay = QHBoxLayout()
         self.tool_group = QButtonGroup(self)
         self.tool_group.setExclusive(True)
         self.tool_buttons: dict[Tool, QPushButton] = {}
-        defs = [(Tool.SELECT, "선택 (V)"), (Tool.RECT, "사각형 (R)"), (Tool.ELLIPSE, "타원 (O)"),
-                (Tool.POLYGON, "다각형 (P)"), (Tool.ERASE, "지우기 (E)"),
-                (Tool.PICK_FILL, "스포이트 채우기색 (I)"), (Tool.PICK_TARGET, "스포이트 대상색 (T)")]
-        for tool, text in defs:
-            b = QPushButton(text)
+        defs = [(Tool.SELECT, "tool_select"), (Tool.RECT, "tool_rect"), (Tool.ELLIPSE, "tool_ellipse"),
+                (Tool.POLYGON, "tool_polygon"), (Tool.ERASE, "tool_erase"),
+                (Tool.PICK_FILL, "tool_pick_fill"), (Tool.PICK_TARGET, "tool_pick_target")]
+        for tool, key in defs:
+            b = QPushButton()
+            self._tx.bind(b.setText, key)
             b.setCheckable(True)
             b.setStyleSheet(_TOOL_QSS)
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -166,11 +188,14 @@ class MainWindow(QMainWindow):
             lay.addWidget(b)
         self.tool_buttons[Tool.SELECT].setChecked(True)
         lay.addSpacing(12)
-        self.btn_undo = QPushButton("실행취소")
-        self.btn_redo = QPushButton("다시실행")
-        self.btn_fit = QPushButton("화면맞춤")
+        self.btn_undo = QPushButton()
+        self.btn_redo = QPushButton()
+        self.btn_fit = QPushButton()
         self.btn_100 = QPushButton("100%")
-        self.btn_orig = QPushButton("원본 보기")
+        self.btn_orig = QPushButton()
+        for b, key in ((self.btn_undo, "undo"), (self.btn_redo, "redo"), (self.btn_fit, "fit"),
+                       (self.btn_orig, "show_original")):
+            self._tx.bind(b.setText, key)
         for b in (self.btn_undo, self.btn_redo, self.btn_fit, self.btn_100, self.btn_orig):
             b.setObjectName("secondary")
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -221,11 +246,14 @@ class MainWindow(QMainWindow):
         self.progress.setFixedWidth(260)
         self.lbl_status = QLabel("")
         self.lbl_status.setStyleSheet(f"color:{theme.C_MUTED};")
-        self.btn_save_cur = QPushButton("현재 저장")
-        self.btn_save_checked = QPushButton("체크 저장")
-        self.btn_save_all = QPushButton("전체 저장")
+        self.btn_save_cur = QPushButton()
+        self.btn_save_checked = QPushButton()
+        self.btn_save_all = QPushButton()
         self.btn_save_all.setObjectName("primary")
-        self.btn_stop = QPushButton("중단")
+        self.btn_stop = QPushButton()
+        for b, key in ((self.btn_save_cur, "save_current"), (self.btn_save_checked, "save_checked"),
+                       (self.btn_save_all, "save_all"), (self.btn_stop, "stop")):
+            self._tx.bind(b.setText, key)
         self.btn_stop.setObjectName("danger")
         self.btn_stop.setEnabled(False)
         self.btn_save_cur.clicked.connect(lambda: self.save("current"))
@@ -248,23 +276,25 @@ class MainWindow(QMainWindow):
             sb.addPermanentWidget(lb)
 
     def _build_actions(self) -> None:
-        def act(text: str, keys, slot) -> QAction:
-            a = QAction(text, self)
+        def act(key: str, keys, slot) -> QAction:
+            a = QAction(self)
+            if key:
+                self._tx.bind(a.setText, key)
             a.setShortcuts([QKeySequence(k) for k in keys])
             a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
             a.triggered.connect(slot)
             self.addAction(a)
             return a
 
-        self.act_undo = act("실행취소", ["Ctrl+Z"], lambda: self.model.undo())
-        self.act_redo = act("다시실행", ["Ctrl+Y", "Ctrl+Shift+Z"], lambda: self.model.redo())
-        self.act_paste = act("붙여넣기", ["Ctrl+V"], self.paste_from_clipboard)
-        self.act_copy = act("결과 복사", ["Ctrl+C"], self.copy_result)
-        self.act_fit = act("화면 맞춤", ["Ctrl+0"], self.canvas.fit)
-        self.act_100 = act("100%", ["Ctrl+1"], lambda: self.canvas.set_zoom(1.0))
-        self.act_add = act("이미지 추가", ["Ctrl+O"], self.add_dialog)
-        self.act_save = act("현재 저장", ["Ctrl+S"], lambda: self.save("current"))
-        self.act_save_all = act("전체 저장", ["Ctrl+Shift+S"], lambda: self.save("all"))
+        self.act_undo = act("undo", ["Ctrl+Z"], lambda: self.model.undo())
+        self.act_redo = act("redo", ["Ctrl+Y", "Ctrl+Shift+Z"], lambda: self.model.redo())
+        self.act_paste = act("paste", ["Ctrl+V"], self.paste_from_clipboard)
+        self.act_copy = act("copy_result", ["Ctrl+C"], self.copy_result)
+        self.act_fit = act("fit", ["Ctrl+0"], self.canvas.fit)
+        self.act_100 = act("", ["Ctrl+1"], lambda: self.canvas.set_zoom(1.0))
+        self.act_add = act("add_images", ["Ctrl+O"], self.add_dialog)
+        self.act_save = act("save_current", ["Ctrl+S"], lambda: self.save("current"))
+        self.act_save_all = act("save_all", ["Ctrl+Shift+S"], lambda: self.save("all"))
 
     # ------------------------------------------------------------ 설정
     def _load_settings_to_ui(self) -> None:
@@ -298,7 +328,7 @@ class MainWindow(QMainWindow):
         self.settings = s.clamp()
         if self.edt_suffix.text() != self.settings.suffix:
             self.edt_suffix.setText(self.settings.suffix)
-            self._status("접미사가 비었거나 사용할 수 없는 문자가 있어 기본값으로 되돌렸습니다.")
+            self._status(t("suffix_reset"))
 
     def _on_options_changed(self, *_a) -> None:
         self._sync_from_ui()
@@ -309,7 +339,7 @@ class MainWindow(QMainWindow):
         self._update_dir_ui()
 
     def _pick_dir(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "저장 폴더 선택", str(self.settings.resolved_output_dir()))
+        d = QFileDialog.getExistingDirectory(self, t("pick_dir_title"), str(self.settings.resolved_output_dir()))
         if d:
             self.set_output_dir(Path(d))
 
@@ -320,6 +350,23 @@ class MainWindow(QMainWindow):
             target = cur.source.parent
         target.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+
+    def _on_language_changed(self, _i: int) -> None:
+        code = self.cmb_lang.currentData()
+        if not code or code == self.settings.language:
+            return
+        self.settings.language = code
+        self.apply_language(code)
+
+    def apply_language(self, code: str) -> None:
+        """작업 상태는 그대로 두고 화면 문구만 새 언어로 바꾼다."""
+        set_language(code)
+        self._tx.apply()
+        self.image_list.retranslate()
+        self.region_panel.retranslate()
+        self.template_panel.retranslate()
+        self.canvas.viewport().update()
+        self._status("")
 
     # ------------------------------------------------------------ 상태 표시
     def _status(self, msg: str) -> None:
@@ -344,8 +391,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------ 등록
     def add_dialog(self) -> None:
         exts = " ".join(f"*{e}" for e in sorted(SUPPORTED_EXTS))
-        files, _ = QFileDialog.getOpenFileNames(self, "이미지 추가", self.settings.last_open_dir,
-                                                f"이미지 ({exts})")
+        files, _ = QFileDialog.getOpenFileNames(self, t("add_images"), self.settings.last_open_dir,
+                                                t("image_filter", exts=exts))
         if files:
             self.add_paths([Path(f) for f in files])
 
@@ -355,9 +402,9 @@ class MainWindow(QMainWindow):
             return
         n, errors = self.model.add_paths(files)
         self.settings.last_open_dir = str(files[0].parent)
-        self._status(f"{n}장을 추가했습니다.")
+        self._status(t("added", n=n))
         if errors:
-            QMessageBox.warning(self, "일부 이미지를 열 수 없습니다", "\n".join(errors[:10]))
+            QMessageBox.warning(self, t("open_fail_title"), "\n".join(errors[:10]))
 
     def paste_from_clipboard(self) -> None:
         if self._busy:
@@ -374,30 +421,30 @@ class MainWindow(QMainWindow):
         if md.hasImage():
             q = cb.image()
             if q.isNull():
-                self._status("클립보드 이미지를 읽지 못했습니다.")
+                self._status(t("clip_read_fail"))
                 return
             pil = normalize_mode(qimage_to_pil(q))
             if pil.mode == "RGBA" and pil.getchannel("A").getextrema()[0] == 255:
                 pil = pil.convert("RGB")
             eid = self.model.add_pil(pil, f"clipboard_{datetime.now():%Y%m%d_%H%M%S}")
             self.model.set_current(eid)
-            self._status("클립보드 이미지를 추가했습니다.")
+            self._status(t("clip_added"))
         else:
-            self._status("붙여넣을 이미지가 없습니다.")
+            self._status(t("clip_empty"))
 
     def copy_result(self) -> None:
         cur = self.model.current
         if cur is None:
-            self._status("복사할 이미지가 없습니다.")
+            self._status(t("copy_none"))
             return
         try:
             loaded = self.model.loaded_for(cur.id)
             out = render(loaded.image, cur.history.current)
         except (ImageLoadError, ValueError, MemoryError) as e:
-            self._status(f"결과를 복사하지 못했습니다. {e}")
+            self._status(t("copy_fail", e=e))
             return
         QApplication.clipboard().setImage(pil_to_qimage(out))
-        self._status("결과 이미지를 클립보드에 복사했습니다.")
+        self._status(t("copied"))
 
     def dragEnterEvent(self, e) -> None:
         if e.mimeData().hasUrls():
@@ -472,7 +519,7 @@ class MainWindow(QMainWindow):
         for w in (self.image_list, self.region_panel, self.template_panel,
                   self.btn_save_cur, self.btn_save_checked, self.btn_save_all,
                   self.chk_input_folder, self.edt_suffix, self.cmb_format,
-                  self.btn_pick_dir, self.btn_open_dir):
+                  self.btn_pick_dir, self.btn_open_dir, self.cmb_lang):
             w.setEnabled(not busy)
         for b in self.tool_buttons.values():
             b.setEnabled(not busy)
@@ -492,7 +539,7 @@ class MainWindow(QMainWindow):
         else:
             ents = list(self.model.entries)
         if not ents:
-            self._status("저장할 이미지가 없습니다. (체크 저장은 체크한 이미지만 저장합니다)")
+            self._status(t("save_none"))
             return
         self._sync_from_ui()
         self._update_dir_ui()
@@ -503,7 +550,7 @@ class MainWindow(QMainWindow):
         w.progress_signal.connect(self.progress.setValue)
         w.item_signal.connect(self._on_save_item)
         w.finished_signal.connect(self._on_save_finished)
-        w.error_signal.connect(lambda m: self._status(f"저장 중 오류가 발생했습니다. {m}"))
+        w.error_signal.connect(lambda m: self._status(t("save_error", e=m)))
         w.log_signal.connect(lambda lv, m: logger.info("%s %s", lv, m))
         self._save_fails = []
         self._worker = w
@@ -515,7 +562,7 @@ class MainWindow(QMainWindow):
     def _request_stop(self) -> None:
         if self._worker is not None:
             self._worker.request_stop()
-            self._status("중단하는 중입니다.")
+            self._status(t("stopping"))
 
     def _on_save_item(self, d: dict) -> None:
         if not d.get("ok"):
@@ -529,12 +576,12 @@ class MainWindow(QMainWindow):
             self._worker = None
             w.deleteLater()
         self._set_busy(False)
-        msg = f"성공 {d['ok']} / 실패 {d['fail']} / 건너뜀 {d['skipped']}"
+        msg = t("save_result", ok=d["ok"], fail=d["fail"], skipped=d["skipped"])
         if d.get("stopped"):
-            msg += " (중단됨)"
+            msg += t("stopped")
         self._status(msg)
         if self._save_fails:
-            QMessageBox.warning(self, "저장 실패 목록", "\n".join(self._save_fails[:20]))
+            QMessageBox.warning(self, t("save_fail_title"), "\n".join(self._save_fails[:20]))
 
     # ------------------------------------------------------------ 종료
     def closeEvent(self, e) -> None:
