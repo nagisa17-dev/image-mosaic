@@ -144,6 +144,49 @@ def test_erase(env):
     assert len(_regions(win)) == 0
 
 
+def _rdrag(win, a, b):
+    v = win.canvas.viewport()
+    right = Qt.MouseButton.RightButton
+    QTest.mousePress(v, right, NOMOD, _vp(win, *a))
+    QTest.mouseMove(v, _vp(win, *b))
+    QTest.mouseRelease(v, right, NOMOD, _vp(win, *b))
+
+
+def test_right_drag_erases_in_any_tool(env):
+    win, *_ = _loaded(env)
+    _make_rect(win)
+    for tool in (Tool.SELECT, Tool.RECT):
+        win.canvas.set_tool(tool)
+        before = len(_regions(win)[0].erases)
+        _rdrag(win, (100, 100), (200, 200))
+        regs = _regions(win)
+        assert len(regs) == 1 and len(regs[0].erases) == before + 1
+        assert win.canvas.tool == tool
+    _rdrag(win, (120, 120), (121, 121))            # 3px 미만은 무시
+    assert len(_regions(win)[0].erases) == 2
+    win.model.undo()
+    assert len(_regions(win)[0].erases) == 1
+    _rdrag(win, (10, 10), (300, 250))              # 영역 전체를 덮으면 삭제
+    assert len(_regions(win)) == 0
+
+
+def test_right_press_during_left_drag_is_ignored(env):
+    win, *_ = _loaded(env)
+    win.canvas.set_tool(Tool.RECT)
+    v = win.canvas.viewport()
+    right = Qt.MouseButton.RightButton
+    QTest.mousePress(v, LEFT, NOMOD, _vp(win, 50, 50))
+    QTest.mouseMove(v, _vp(win, 100, 100))
+    QTest.mousePress(v, right, NOMOD, _vp(win, 100, 100))
+    QTest.mouseRelease(v, right, NOMOD, _vp(win, 100, 100))
+    QTest.mouseMove(v, _vp(win, 150, 150))
+    QTest.mouseRelease(v, LEFT, NOMOD, _vp(win, 150, 150))
+    regs = _regions(win)
+    assert len(regs) == 1 and len(regs[0].erases) == 0
+    x0, y0, x1, y1 = region_bbox(regs[0])
+    assert abs(x0 - 50) <= 2 and abs(x1 - 150) <= 2
+
+
 def test_move_undo_redo(env):
     win, *_ = _loaded(env)
     _make_rect(win)

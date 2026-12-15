@@ -99,6 +99,7 @@ class Canvas(QGraphicsView):
         self._space = False
         # 드래그 임시 상태(캔버스 로컬)
         self._mode: str | None = None
+        self._drag_btn = Qt.MouseButton.NoButton   # 진행 중 드래그를 시작한 버튼
         self._start = QPointF()
         self._cur = QPointF()
         self._handle = -1
@@ -308,19 +309,28 @@ class Canvas(QGraphicsView):
         self.setFocus(Qt.FocusReason.MouseFocusReason)
         pos = e.position().toPoint()
         btn = e.button()
+        if self._mode is not None and e.buttons() != btn:
+            return   # 다른 버튼으로 드래그 중이면 추가 버튼 입력은 무시
+        self._drag_btn = btn
         if btn == Qt.MouseButton.MiddleButton or (btn == Qt.MouseButton.LeftButton and self._space):
             self._mode = "pan"
             self._pan_last = pos
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
             e.accept()
             return
-        if btn != Qt.MouseButton.LeftButton or self._busy or self._orig_view:
+        right = btn == Qt.MouseButton.RightButton
+        if not (right or btn == Qt.MouseButton.LeftButton) or self._busy or self._orig_view:
             return
         p = self.mapToScene(pos)
         self._start = p
         self._cur = p
         self._press_vp = pos
         self._moved = False
+        if right:   # 우클릭 드래그는 어떤 도구에서든 사각형 지우기
+            self._mode = "erase"
+            self.viewport().update()
+            e.accept()
+            return
         t = self.tool
         if t == Tool.SELECT:
             self._press_select(p, pos)
@@ -405,7 +415,7 @@ class Canvas(QGraphicsView):
 
     def mouseReleaseEvent(self, e) -> None:
         m = self._mode
-        if m is None:
+        if m is None or e.button() != self._drag_btn:
             return
         pos = e.position().toPoint()
         p = self.mapToScene(pos)

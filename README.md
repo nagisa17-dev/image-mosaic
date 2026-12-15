@@ -16,7 +16,7 @@
 ### 주요 기능
 
 - 채우기 5종: 흰색, 검정, 지정 색상, 모자이크, 블러
-- 영역 3종: 사각형, 타원, 다각형. 지우기로 영역 일부를 뺄 수 있습니다.
+- 영역 3종: 사각형, 타원, 다각형. 지우기로 영역 일부를 뺄 수 있고, 다른 도구를 쓰는 중에도 우클릭 드래그로 바로 지웁니다.
 - 색상만 변경: 영역 안에서 스포이트로 고른 색과 비슷한 픽셀만 바꿉니다.
 - 템플릿: 영역을 픽셀 또는 비율 좌표로 저장해 다른 이미지에 적용합니다.
 - 일괄 저장, 클립보드 붙여넣기와 복사, 드래그 앤 드롭, 원본 비교, 실행취소
@@ -70,6 +70,7 @@ python -m venv .venv
 | 키 | 동작 |
 |---|---|
 | `V` / `R` / `O` / `P` / `E` | 선택 / 사각형 / 타원 / 다각형 / 지우기 |
+| 우클릭 드래그 | 드래그한 부분을 영역에서 빼기 (모든 도구) |
 | `I` / `T` | 스포이트 채우기색 / 스포이트 대상색 |
 | `B` (누르는 동안) | 원본 보기 |
 | `Delete` / `Esc` | 선택 영역 삭제 / 작업 취소 |
@@ -110,7 +111,7 @@ Save the areas as a template and apply them to many images at once. Switch the i
 ### Features
 
 - Five fills: white, black, custom color, mosaic and blur.
-- Three shapes: rectangle, ellipse and polygon. Use Erase to cut part of an area out.
+- Three shapes: rectangle, ellipse and polygon. Use Erase to cut part of an area out, or right-drag while any other tool is active.
 - Change matching color only: within an area, replace only pixels close to a color you pick with the eyedropper.
 - Templates: save areas in pixel or ratio coordinates and apply them to other images.
 - Batch saving, clipboard paste and copy, drag and drop, before/after view, undo.
@@ -164,6 +165,7 @@ python -m venv .venv
 | Key | Action |
 |---|---|
 | `V` / `R` / `O` / `P` / `E` | Select / Rectangle / Ellipse / Polygon / Erase |
+| Right-drag | Cut the dragged part out of areas (any tool) |
 | `I` / `T` | Pick fill color / Pick target color |
 | `B` (hold) | Show original |
 | `Delete` / `Esc` | Delete selected area / Cancel |

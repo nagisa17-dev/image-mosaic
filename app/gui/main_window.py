@@ -186,6 +186,7 @@ class MainWindow(QMainWindow):
             self.tool_group.addButton(b)
             self.tool_buttons[tool] = b
             lay.addWidget(b)
+        self._tx.bind(self.tool_buttons[Tool.ERASE].setToolTip, "tool_erase_tip")
         self.tool_buttons[Tool.SELECT].setChecked(True)
         lay.addSpacing(12)
         self.btn_undo = QPushButton()
